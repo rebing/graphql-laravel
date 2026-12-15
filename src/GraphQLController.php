@@ -11,10 +11,13 @@ use Illuminate\Routing\Controller;
 use Illuminate\Support\Str;
 use Laragraph\Utils\RequestParser;
 use Rebing\GraphQL\Support\OperationParams;
+use Rebing\GraphQL\Support\Subscriptions\EventStream;
+use Rebing\GraphQL\Support\Subscriptions\SubscriptionManager;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class GraphQLController extends Controller
 {
-    public function query(Request $request, RequestParser $parser, Repository $config, GraphQL $graphql): JsonResponse
+    public function query(Request $request, RequestParser $parser, Repository $config, GraphQL $graphql): JsonResponse|StreamedResponse
     {
         $routePrefix = $config->get('graphql.route.prefix', 'graphql');
         $schemaName = $this->findSchemaNameInRequest($request, "/$routePrefix") ?: $config->get('graphql.default_schema', 'default');
@@ -52,6 +55,17 @@ class GraphQLController extends Controller
 
                 return response()->json($data, 200, $headers, $jsonOptions);
             }
+        }
+
+        if (!$isBatch && EventStream::isAcceptedBy($request) && $graphql->schema($schemaName)->getSubscriptionType() &&
+            app(SubscriptionManager::class)->isEnabledForSchema($schemaName)) {
+            $result = $graphql->executeOperation($schemaName, new OperationParams($operations));
+
+            if ($result instanceof EventStream || EventStream::isPreferredBy($request)) {
+                return EventStream::toResponse($result, $headers, $jsonOptions);
+            }
+
+            return response()->json($result->toArray(), 200, $headers, $jsonOptions);
         }
 
         $data = Helpers::applyEach(

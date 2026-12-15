@@ -3,6 +3,12 @@ CHANGELOG
 
 [Next release](https://github.com/rebing/graphql-laravel/compare/10.2.0...master)
 
+### Added
+- Support for subscriptions via Server-Sent Events and Laravel broadcasting (e.g. Reverb), including `make:graphql:subscription`. Opt-in: by default subscriptions are still executed once, like queries. See [Subscriptions](README.md#subscriptions) [\#1297 / illambo](https://github.com/rebing/graphql-laravel/pull/1297)
+
+### Changed
+- `GraphQLController::query()` returns `JsonResponse|StreamedResponse`: a `StreamedResponse` only if a subscription driver is enabled and the result is sent as event stream [\#1297 / illambo](https://github.com/rebing/graphql-laravel/pull/1297)
+
 ### Fixed
 - Require `thecodingmachine/safe` 3.4 or newer to avoid missing function wrappers on PHP 8.6. PHP 8.6 is tested with Laravel 13; Laravel 12's PHP 8.6 session-handler failures remain non-blocking in CI. [\#1292 / mfn](https://github.com/rebing/graphql-laravel/pull/1292)
 

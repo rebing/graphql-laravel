@@ -105,6 +105,7 @@
     "suggest": {
         "mll-lab/laravel-graphiql": "Easily integrate GraphiQL into your Laravel projects.",
         "open-telemetry/api": "Required for the OpenTelemetryTracingDriver (^1.0).",
+        "pusher/pusher-php-server": "Required to use the broadcast subscription driver with Reverb or Pusher (already installed with laravel/reverb).",
         "rebing/graphql-laravel-select-fields": "Optimizes Eloquent queries by analysing requested GraphQL fields to build minimal SELECT and eager-load only needed relations."
     }
 }

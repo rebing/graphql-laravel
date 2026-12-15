@@ -17,6 +17,8 @@
     <ignored-regex>#\[BC\] CHANGED\: The parameter \$queryContext of Rebing\\GraphQL\\Support\\Privacy\#validate\(\) changed from no type to array#</ignored-regex>
     <ignored-regex>#\[BC\] CHANGED\: The parameter \$root of Rebing\\GraphQL\\Support\\Middleware\#handle\(\) changed from no type to mixed#</ignored-regex>
     <ignored-regex>#\[BC\] CHANGED\: The parameter \$value of Rebing\\GraphQL\\Support\\Field\#__set\(\) changed from no type to mixed#</ignored-regex>
+    <ignored-regex>#\[BC\] CHANGED\: The return type of Rebing\\GraphQL\\GraphQLController\#query\(\) changed from Illuminate\\Http\\JsonResponse to Illuminate\\Http\\JsonResponse\|Symfony\\Component\\HttpFoundation\\StreamedResponse#</ignored-regex>
+    <ignored-regex>#\[BC\] CHANGED\: The return type of Rebing\\GraphQL\\GraphQLController\#query\(\) changed from Illuminate\\Http\\JsonResponse to the non\-covariant Illuminate\\Http\\JsonResponse\|Symfony\\Component\\HttpFoundation\\StreamedResponse#</ignored-regex>
     <ignored-regex>#\[BC\] CHANGED\: The return type of Rebing\\GraphQL\\Support\\Middleware\#handle\(\) changed from no type to mixed#</ignored-regex>
     <ignored-regex>#\[BC\] CHANGED\: The return type of Rebing\\GraphQL\\Support\\Middleware\#resolve\(\) changed from no type to mixed#</ignored-regex>
     <ignored-regex>#\[BC\] REMOVED\: Class Rebing\\GraphQL\\Support\\SelectFields has been deleted#</ignored-regex>

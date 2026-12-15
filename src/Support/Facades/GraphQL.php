@@ -16,6 +16,7 @@ use Rebing\GraphQL\Support\OperationParams;
 
 /**
  * @method static array<string, mixed> execute(string $schemaName, OperationParams $operationParams, $rootValue = null, $contextValue = null)
+ * @method static ExecutionResult executeOperation(string $schemaName, OperationParams $operationParams, $rootValue = null, $contextValue = null)
  * @method static array<string, mixed> query(string $query, ?array<string, mixed> $params = null, array<string, mixed> $opts = [])
  * @method static ExecutionResult queryAndReturnResult(string $query, ?array<string, mixed> $params = null, array<string, mixed> $opts = [])
  * @method static (NullableType&Type)|NonNull type(string $name, bool $fresh = false)

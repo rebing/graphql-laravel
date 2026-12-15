@@ -7,6 +7,7 @@ use GraphQL\Validator\DocumentValidator;
 use GraphQL\Validator\Rules\DisableIntrospection;
 use GraphQL\Validator\Rules\QueryComplexity;
 use GraphQL\Validator\Rules\QueryDepth;
+use Illuminate\Broadcasting\BroadcastManager;
 use Illuminate\Contracts\Config\Repository;
 use Illuminate\Contracts\Container\Container;
 use Illuminate\Support\ServiceProvider;
@@ -20,8 +21,10 @@ use Rebing\GraphQL\Console\MutationMakeCommand;
 use Rebing\GraphQL\Console\QueryMakeCommand;
 use Rebing\GraphQL\Console\ScalarMakeCommand;
 use Rebing\GraphQL\Console\SchemaConfigMakeCommand;
+use Rebing\GraphQL\Console\SubscriptionMakeCommand;
 use Rebing\GraphQL\Console\TypeMakeCommand;
 use Rebing\GraphQL\Console\UnionMakeCommand;
+use Rebing\GraphQL\Support\Subscriptions\SubscriptionManager;
 use Rebing\GraphQL\Support\Tracing\TracingManager;
 use Rebing\GraphQL\Support\Tracing\TracingResolverMiddleware;
 
@@ -124,6 +127,7 @@ class GraphQLServiceProvider extends ServiceProvider
         $this->app->alias(GraphQL::class, 'graphql');
 
         $this->registerTracing();
+        $this->registerSubscriptions();
 
         $this->app->afterResolving(GraphQL::class, function (GraphQL $graphQL): void {
             $this->bootTypes($graphQL);
@@ -137,6 +141,17 @@ class GraphQLServiceProvider extends ServiceProvider
     protected function registerTracing(): void
     {
         $this->app->singleton(TracingManager::class);
+    }
+
+    protected function registerSubscriptions(): void
+    {
+        $this->app->singleton(SubscriptionManager::class);
+
+        // Lets clients authorize the private channels of their subscriptions via
+        // Laravel's regular broadcasting authorization endpoint
+        $this->callAfterResolving(BroadcastManager::class, function (BroadcastManager $broadcasting, Container $app): void {
+            $app->make(SubscriptionManager::class)->registerChannels($broadcasting);
+        });
     }
 
     /**
@@ -168,6 +183,7 @@ class GraphQLServiceProvider extends ServiceProvider
             QueryMakeCommand::class,
             ScalarMakeCommand::class,
             SchemaConfigMakeCommand::class,
+            SubscriptionMakeCommand::class,
             TypeMakeCommand::class,
             UnionMakeCommand::class,
         ]);
