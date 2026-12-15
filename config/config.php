@@ -101,6 +101,12 @@ return [
             'types' => [
                 // ExampleType::class,
             ],
+            // The custom directives clients can use in their operations
+            'directives' => [
+                // ExampleDirective::class,
+            ],
+            // The directives of the schema itself
+            // 'schema_directives' => [],
 
             // Laravel HTTP middleware applied to this schema's route.
             // Overrides the global route.middleware when set (non-null).

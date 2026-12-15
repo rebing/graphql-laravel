@@ -292,6 +292,7 @@ abstract class Field
             }
 
             $fieldsAndArguments = $arguments[3]->lookAhead()->queryPlan();
+            $fieldsAndArguments = AppliedDirectives::queryPlan($fieldsAndArguments, $this->type());
 
             // Validate arguments in fields
             $this->validateFieldArguments($fieldsAndArguments);
