@@ -8,6 +8,7 @@ use GraphQL\Error\DebugFlag;
 use GraphQL\Error\Error;
 use GraphQL\Error\FormattedError;
 use GraphQL\Executor\ExecutionResult;
+use GraphQL\Language\DirectiveLocation;
 use GraphQL\Server\Exception\GetMethodSupportsOnlyQueryOperation;
 use GraphQL\Server\OperationParams as BaseOperationParams;
 use GraphQL\Type\Definition\Directive;
@@ -28,6 +29,7 @@ use Rebing\GraphQL\Error\ProvidesErrorCategory;
 use Rebing\GraphQL\Error\ValidationError;
 use Rebing\GraphQL\Exception\SchemaNotFound;
 use Rebing\GraphQL\Exception\TypeNotFound;
+use Rebing\GraphQL\Support\AppliedDirectives;
 use Rebing\GraphQL\Support\Contracts\ConfigConvertible;
 use Rebing\GraphQL\Support\Contracts\TypeConvertible;
 use Rebing\GraphQL\Support\CursorPaginationType;
@@ -342,7 +344,7 @@ class GraphQL
             $type = $this->app->make($type);
         }
 
-        $instance = $type->toType();
+        $instance = AppliedDirectives::type($type, $type->toType());
         $this->typesInstances[$name] = $instance;
 
         return $instance;
@@ -402,7 +404,7 @@ class GraphQL
             $type->{$key} = $value;
         }
 
-        return $type->toType();
+        return AppliedDirectives::type($type, $type->toType());
     }
 
     /**
@@ -427,7 +429,7 @@ class GraphQL
         }
 
         return new ObjectType(array_merge([ // @phpstan-ignore argument.type (dynamic field config array can't be statically verified)
-            'fields' => $typeFields,
+            'fields' => AppliedDirectives::fields($typeFields),
         ], $opts));
     }
 
@@ -469,7 +471,9 @@ class GraphQL
             $directives[$directive->name] = $directive;
         }
 
-        return new Schema([ // @phpstan-ignore argument.type (objectType() always returns ObjectType but is typed as Type)
+        /** @var array<string,Type|null> $rootTypes */
+        $rootTypes = [];
+        $config = [
             'query' => $query,
             'mutation' => $mutation,
             'subscription' => $subscription,
@@ -483,19 +487,23 @@ class GraphQL
 
                 return $types;
             },
-            'typeLoader' => function ($name) use (
-                $query,
-                $mutation,
-                $subscription
-            ) {
-                return match ($name) {
-                    'Query' => $query,
-                    'Mutation' => $mutation,
-                    'Subscription' => $subscription,
-                    default => $this->type($name),
-                };
+            'typeLoader' => function ($name) use (&$rootTypes) {
+                /** @var array<string,Type|null> $rootTypes */
+                return \array_key_exists($name, $rootTypes) ? $rootTypes[$name] : $this->type($name);
             },
-        ]);
+        ];
+
+        // `directives` already contains the definitions
+        [$config] = AppliedDirectives::apply($config, $schemaConfig['schema_directives'] ?? [], DirectiveLocation::SCHEMA);
+
+        // Might have been replaced by a directive
+        $rootTypes = [
+            'Query' => $config['query'],
+            'Mutation' => $config['mutation'],
+            'Subscription' => $config['subscription'],
+        ];
+
+        return new Schema($config); // @phpstan-ignore argument.type (dynamic config can't be statically verified)
     }
 
     public function clearType(string $name): void

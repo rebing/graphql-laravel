@@ -11,7 +11,7 @@ src/                          # Production code (Rebing\GraphQL namespace)
 ├── GraphQL.php               # Core class: schema building, query execution, type registry
 ├── GraphQLController.php     # HTTP controller for GraphQL requests
 ├── GraphQLServiceProvider.php # Service provider (config, routes, commands)
-├── Console/                  # 12 artisan make:graphql:* generators + stubs
+├── Console/                  # 13 artisan make:graphql:* generators + stubs
 ├── Error/                    # GraphQL-layer errors (client-safe, extend graphql-php Error)
 ├── Exception/                # PHP exceptions (config errors, not client-safe)
 └── Support/                  # Base classes, middleware, contracts, tracing, pagination
@@ -72,6 +72,7 @@ Type (abstract)            # Base for all GraphQL types: fields(), attributes(),
 ### Key Classes
 
 - **`GraphQL`** (`src/GraphQL.php`): Singleton, uses `Macroable`. Type registry with modifier parsing (`GraphQL::type('[User!]!')`). Schema building, query execution, error formatting.
+- **`Directive`** (`src/Support/Directive.php`): Base of executable directives, which implement interfaces of `Support/Contracts` per location (`FieldDirective`, `ValueDirective`, `InputDirective`, `OperationDirective`, `SchemaDirective`). `DirectiveExecutor` runs those used in operations (only if an operation contains one), `AppliedDirectives` those used in the schema via the `directives` key.
 - **`Privacy`** (`src/Support/Privacy.php`): Abstract base for field-level access control.
 - **`ConfigConvertible`** (`src/Support/Contracts/ConfigConvertible.php`): Interface for class-based schema definitions (returns array with `query`, `mutation`, `types`, `middleware`, etc.).
 - **`ResolverParameterInjector`** (`src/Support/Contracts/ResolverParameterInjector.php`): Interface for extensible resolver DI. External packages register injectors via `Field::registerParameterInjector()`.
@@ -131,6 +132,7 @@ All generators follow `make:graphql:{type} {name}` pattern with stubs in `src/Co
 | `make:graphql:interface` | `App\GraphQL\Interfaces` |
 | `make:graphql:union` | `App\GraphQL\Unions` |
 | `make:graphql:scalar` | `App\GraphQL\Scalars` |
+| `make:graphql:directive` | `App\GraphQL\Directives` |
 | `make:graphql:field` | `App\GraphQL\Fields` |
 | `make:graphql:middleware` | `App\GraphQL\Middleware` |
 | `make:graphql:executionMiddleware` | `App\GraphQL\Middleware\Execution` |
