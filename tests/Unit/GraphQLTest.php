@@ -16,6 +16,7 @@ use Rebing\GraphQL\Error\ValidationError;
 use Rebing\GraphQL\Exception\SchemaNotFound;
 use Rebing\GraphQL\Exception\TypeNotFound;
 use Rebing\GraphQL\Support\Facades\GraphQL;
+use Rebing\GraphQL\Support\PaginationType;
 use Rebing\GraphQL\Tests\Support\Directives\ExampleDirective;
 use Rebing\GraphQL\Tests\Support\Objects\CustomExampleType;
 use Rebing\GraphQL\Tests\Support\Objects\ExamplesQuery;
@@ -543,6 +544,10 @@ class GraphQLTest extends TestCase
 
         $types = GraphQL::getTypes();
         self::assertEmpty($types);
+
+        // Neither available to schemas built afterwards
+        $this->expectException(TypeNotFound::class);
+        GraphQL::schema('default');
     }
 
     public function testClearSchemas(): void
@@ -587,32 +592,19 @@ class GraphQLTest extends TestCase
         GraphQL::schema('empty_string');
     }
 
-    public function testGetTypeCrashesForPaginationTypeAfterSecondSchemaBuilt(): void
+    public function testPaginationTypeBelongsToTheSchemaCreatingIt(): void
     {
-        // 1. Build default schema — ExamplesPaginationQuery calls GraphQL::paginate('Example'),
-        //    which stores a PaginationType in both typesInstances and types
-        $schema = GraphQL::schema('default');
+        // ExamplesPaginationQuery calls GraphQL::paginate('Example') while the type is loaded
+        GraphQL::schema('default')->getTypeMap();
 
-        // Force lazy type resolution so paginate() is actually called
-        $schema->getTypeMap();
-
-        // Confirm the pagination type was registered
-        $types = GraphQL::getTypes();
-        self::assertArrayHasKey('ExamplePagination', $types);
-
-        // 2. Clear the cached schema so the next schema() call triggers clearTypeInstances()
-        GraphQL::clearSchema('custom');
-
-        // 3. Build second schema — calls clearTypeInstances(), wiping the instances cache
-        //    but leaving the PaginationType object in $this->types
         GraphQL::schema('custom');
+        self::assertArrayNotHasKey('ExamplePagination', GraphQL::getTypes());
 
-        // 4. This crashes with "Call to undefined method PaginationType::toType()"
-        //    because PaginationType extends ObjectType which has no toType() method,
-        //    and the typesInstances cache was cleared so getType() falls through
-        //    to calling ->toType() on the raw object
-        $this->expectException(\Error::class);
-        $this->expectExceptionMessage('Call to undefined method Rebing\GraphQL\Support\PaginationType::toType()');
-        GraphQL::getType('ExamplePagination');
+        // Used to crash with "Call to undefined method PaginationType::toType()"
+        GraphQL::schema('default');
+        self::assertInstanceOf(PaginationType::class, GraphQL::getType('ExamplePagination'));
+
+        GraphQL::schema('custom');
+        self::assertArrayNotHasKey('ExamplePagination', GraphQL::getTypes());
     }
 }
