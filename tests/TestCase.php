@@ -198,13 +198,12 @@ class TestCase extends BaseTestCase
 
         $httpStatusCode = $response->getStatusCode();
 
-        if ($expectedHttpStatusCode !== $httpStatusCode) {
-            $result = $response->getData(true);
-            $msg = var_export($result, true) . "\n";
-            self::assertSame($expectedHttpStatusCode, $httpStatusCode, $msg);
-        }
-
         $result = $response->getData(true);
+        self::assertSame(
+            $expectedHttpStatusCode,
+            $httpStatusCode,
+            $expectedHttpStatusCode !== $httpStatusCode ? var_export($result, true) . "\n" : '',
+        );
 
         $assertMessage = null;
 

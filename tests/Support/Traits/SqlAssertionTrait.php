@@ -72,7 +72,7 @@ trait SqlAssertionTrait
                 ),
             ),
         );
-        self::assertSame($expectedCount, $numSqlQueries, $msg);
+        self::fail($msg);
     }
 
     /**
