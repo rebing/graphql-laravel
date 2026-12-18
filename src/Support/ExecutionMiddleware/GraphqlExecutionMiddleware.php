@@ -6,8 +6,17 @@ namespace Rebing\GraphQL\Support\ExecutionMiddleware;
 use Closure;
 use GraphQL\Executor\ExecutionResult;
 use GraphQL\GraphQL as GraphQLBase;
+use GraphQL\Language\AST\DirectiveNode;
+use GraphQL\Language\AST\DocumentNode;
+use GraphQL\Language\AST\Node;
+use GraphQL\Language\AST\NodeKind;
+use GraphQL\Language\DirectiveLocation;
+use GraphQL\Language\Visitor;
+use GraphQL\Language\VisitorOperation;
 use GraphQL\Type\Schema;
 use Illuminate\Contracts\Config\Repository;
+use Rebing\GraphQL\Support\Directive;
+use Rebing\GraphQL\Support\DirectiveExecutor;
 use Rebing\GraphQL\Support\DocumentValidationGate;
 use Rebing\GraphQL\Support\OperationParams;
 
@@ -43,7 +52,7 @@ class GraphqlExecutionMiddleware extends AbstractExecutionMiddleware
 
         $defaultFieldResolver = $this->config->get('graphql.defaultFieldResolver');
 
-        return GraphQLBase::executeQuery(
+        $execute = static fn (): ExecutionResult => GraphQLBase::executeQuery(
             $schema,
             $document,
             $rootValue,
@@ -53,5 +62,40 @@ class GraphqlExecutionMiddleware extends AbstractExecutionMiddleware
             $defaultFieldResolver,
             [], // See above: passing [] skips webonyx's internal validation
         );
+
+        return self::usesDirectives($schema, $document)
+            ? DirectiveExecutor::run($schemaName, $schema, $document, $params, $contextValue, $execute)
+            : $execute();
+    }
+
+    /**
+     * Whether the operation uses a custom directive, which requires the `DirectiveExecutor`.
+     *
+     * Kept here, so the executor is only loaded when needed.
+     */
+    private static function usesDirectives(Schema $schema, DocumentNode $document): bool
+    {
+        $names = [];
+
+        foreach ($schema->getDirectives() as $directive) {
+            // Directives only usable within the schema can't be part of an operation
+            if ($directive instanceof Directive && array_intersect($directive->locations, DirectiveLocation::EXECUTABLE_LOCATIONS)) {
+                $names[$directive->name] = true;
+            }
+        }
+
+        $required = false;
+
+        if ($names) {
+            Visitor::visit($document, [
+                NodeKind::DIRECTIVE => static function (Node $node) use ($names, &$required): ?VisitorOperation {
+                    $required = $node instanceof DirectiveNode && isset($names[$node->name->value]);
+
+                    return $required ? Visitor::stop() : null;
+                },
+            ]);
+        }
+
+        return $required;
     }
 }

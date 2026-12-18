@@ -1,0 +1,36 @@
+<?php
+
+declare(strict_types=1);
+
+namespace DummyNamespace;
+
+use GraphQL\Language\DirectiveLocation;
+use Rebing\GraphQL\Support\Contracts\ValueDirective;
+use Rebing\GraphQL\Support\Directive;
+
+class DummyClass extends Directive implements ValueDirective
+{
+    protected $attributes = [
+        'name' => 'DummyGraphqlName',
+        'description' => 'A directive',
+    ];
+
+    public function locations(): array
+    {
+        return [
+            DirectiveLocation::FIELD,
+        ];
+    }
+
+    public function args(): array
+    {
+        return [
+
+        ];
+    }
+
+    public function transform(mixed $value, array $directiveArgs): mixed
+    {
+        return $value;
+    }
+}

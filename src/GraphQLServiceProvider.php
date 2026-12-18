@@ -10,6 +10,7 @@ use GraphQL\Validator\Rules\QueryDepth;
 use Illuminate\Contracts\Config\Repository;
 use Illuminate\Contracts\Container\Container;
 use Illuminate\Support\ServiceProvider;
+use Rebing\GraphQL\Console\DirectiveMakeCommand;
 use Rebing\GraphQL\Console\EnumMakeCommand;
 use Rebing\GraphQL\Console\ExecutionMiddlewareMakeCommand;
 use Rebing\GraphQL\Console\FieldMakeCommand;
@@ -158,6 +159,7 @@ class GraphQLServiceProvider extends ServiceProvider
     public function registerConsole(): void
     {
         $this->commands([
+            DirectiveMakeCommand::class,
             EnumMakeCommand::class,
             FieldMakeCommand::class,
             InputMakeCommand::class,
