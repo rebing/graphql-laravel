@@ -3,6 +3,12 @@ CHANGELOG
 
 [Next release](https://github.com/rebing/graphql-laravel/compare/10.2.0...master)
 
+### Breaking changes
+- The key `directives` of types, fields, arguments, input fields and enum values is reserved for custom directives: other values now throw an `InvalidArgumentException` while the schema is built
+
+### Added
+- Custom directives for all locations of the GraphQL specification: `Support\Directive` with the interfaces of `Support\Contracts`, and `make:graphql:directive`
+
 ### Fixed
 - Require `thecodingmachine/safe` 3.4 or newer to avoid missing function wrappers on PHP 8.6. PHP 8.6 is tested with Laravel 13; Laravel 12's PHP 8.6 session-handler failures remain non-blocking in CI. [\#1292 / mfn](https://github.com/rebing/graphql-laravel/pull/1292)
 

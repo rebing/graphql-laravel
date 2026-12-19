@@ -95,6 +95,11 @@ This package provides a code-first integration of GraphQL for Laravel. It is bas
 - [JSON columns](#json-columns)
 - [Field deprecation](#field-deprecation)
 - [Default field resolver](#default-field-resolver)
+- [Directives](#directives)
+  - [Using directives in operations](#using-directives-in-operations)
+  - [Using directives in the schema](#using-directives-in-the-schema)
+  - [Order](#order)
+  - [Limitations](#limitations)
 - [Macros](#macros)
 - [Automatic Persisted Queries support](#automatic-persisted-queries-support)
   - [Notes](#notes)
@@ -337,7 +342,7 @@ You now have a working GraphQL API. From here you can:
 - **Add mutations** -- see [Creating a mutation](#creating-a-mutation) to modify data
 - **Add validation** -- see [Validation](#validation) for built-in Laravel validation rules on arguments
 - **Add authorization** -- see [Authorization](#authorization) for per-operation access control
-- **Explore all generators** -- run `php artisan list make:graphql` to see all 12 available scaffolding commands
+- **Explore all generators** -- run `php artisan list make:graphql` to see all 13 available scaffolding commands
 
 ## Concepts
 
@@ -2436,6 +2441,137 @@ You can define any valid callable (static class method, closure, etc.) for it:
 ```
 
 The parameters received are your regular "resolve" function signature.
+
+## Directives
+
+The built-in directives, like `@skip`, `@include` and `@deprecated`, are always available.
+To create a custom one, use the `make:graphql:directive` Artisan command:
+
+```sh
+php artisan make:graphql:directive UpperDirective
+```
+
+```php
+namespace App\GraphQL\Directives;
+
+use GraphQL\Language\DirectiveLocation;
+use Rebing\GraphQL\Support\Contracts\ValueDirective;
+use Rebing\GraphQL\Support\Directive;
+
+class UpperDirective extends Directive implements ValueDirective
+{
+    protected $attributes = [
+        'name' => 'upper',
+        'description' => 'Converts the value to upper case',
+    ];
+
+    public function locations(): array
+    {
+        return [
+            DirectiveLocation::FIELD,
+            DirectiveLocation::FIELD_DEFINITION,
+        ];
+    }
+
+    public function transform(mixed $value, array $directiveArgs): mixed
+    {
+        return is_string($value) ? mb_strtoupper($value) : $value;
+    }
+}
+```
+
+Arguments are defined by `args()`, like for fields, and passed as `$directiveArgs`.
+
+A directive acts at different moments depending on where it's used. It implements the interfaces of
+`Rebing\GraphQL\Support\Contracts` for the moments it needs:
+
+| Interface | Method | Locations | Purpose |
+|---|---|---|---|
+| `ValueDirective` | `transform()` | `FIELD`, `FRAGMENT_SPREAD`, `INLINE_FRAGMENT`, `FRAGMENT_DEFINITION`, `FIELD_DEFINITION`, `OBJECT`, `SCALAR` | Change a resolved value |
+| `FieldDirective` | `handle()` | Same as `ValueDirective`, except `SCALAR` | Wrap the resolver. Takes precedence over `transform()` |
+| `InputDirective` | `transformInput()` | `VARIABLE_DEFINITION`, `ARGUMENT_DEFINITION`, `INPUT_FIELD_DEFINITION`, `INPUT_OBJECT`, `SCALAR` | Change an input value before the validation rules are applied |
+| `OperationDirective` | `handleOperation()` | `QUERY`, `MUTATION`, `SUBSCRIPTION` | Wrap the whole execution |
+| `SchemaDirective` | `extend()` | All locations within the schema: those above, `SCHEMA`, `INTERFACE`, `UNION`, `ENUM`, `ENUM_VALUE` and `DIRECTIVE_DEFINITION` | Change a definition while the schema is built |
+
+Every location returned by `locations()` needs at least one of its interfaces, otherwise creating the directive fails.
+
+**Examples of every interface at all of its locations** are in
+[`tests/Unit/DirectiveTests/DirectiveUsageTest.php`](tests/Unit/DirectiveTests/DirectiveUsageTest.php), with
+the directives `@upper`, `@can`, `@trim`, `@timing` and `@since` next to it.
+
+### Using directives in operations
+
+Directives used by clients have to be registered in the schema, which also makes them visible to clients:
+
+```php
+'schemas' => [
+    'default' => [
+        // ...
+        'directives' => [
+            App\GraphQL\Directives\UpperDirective::class,
+        ],
+    ],
+],
+```
+
+```graphql
+{
+  user {
+    name @upper
+    ...Address @upper
+  }
+}
+```
+
+### Using directives in the schema
+
+Directives used only within the schema don't have to be registered, and clients can't see them.
+Use the key `directives` with a list of classes, or pairs of class and arguments:
+
+```php
+'name' => [
+    'type' => Type::string(),
+    'directives' => [
+        UpperDirective::class,
+        [CanDirective::class, ['ability' => 'view-name']],
+    ],
+],
+```
+
+The key is supported by the attributes of types, queries, mutations and directives, by fields, arguments, input
+fields and enum values, and by the config of scalars. For the schema itself it's called `schema_directives`, next to
+`directives`.
+
+### Order
+
+- Values pass the directives from left to right: first those of the schema (field, then type), then those of the
+  operation (field, then the surrounding fragments, from the innermost).
+- `handle()` and `handleOperation()` run in the reverse order: each directive wraps the ones before it. So the
+  directives of the operation run before those of the schema.
+
+> [!WARNING]
+> Not calling `$next` in `handle()` or `handleOperation()` skips everything it wraps: the resolver with its
+> authorization, validation and privacy, and the directives before it, including those of the schema.
+> When caching results, the cache key has to contain everything they depend on, like the user and the arguments.
+
+### Limitations
+
+- Directives of a fragment apply to the fields directly within it, not to nested ones, and not to `__typename`.
+- If a field is selected multiple times, a directive applies if any selection uses it. Using it with different
+  arguments is an error. They are compared as written, i.e. `$text` is different from `"!"`.
+- A field can get up to 100 directives from the surrounding fragments, and a fragment can be spread with up to 10
+  different combinations of directives within the same selection set.
+- A field returning a list is passed as a whole, not per item.
+- `transformInput()` may be called multiple times for the same value, so it must not have side effects. Its result is
+  not checked against the GraphQL type again. Default values of arguments only pass the directives of the argument,
+  not those of its input type.
+- Directives on the fields of an interface only call `extend()`. They are **not** executed for the types implementing
+  it, so don't rely on the interface for e.g. authorization.
+- Directives are applied to types got via `GraphQL::type()`. A type overriding `toType()` has to return a standard type
+  of webonyx/graphql-php, not a subclass.
+- Directives extending `GraphQL\Type\Definition\Directive` directly are only validated, not executed.
+- A custom executor set via `Executor::setImplementationFactory()` has to extend `Rebing\GraphQL\Support\DirectiveExecutor`.
+- `DIRECTIVE_DEFINITION` is not part of the introspection yet, as webonyx/graphql-php doesn't know it.
 
 ## Macros
 

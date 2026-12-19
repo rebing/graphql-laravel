@@ -3,7 +3,9 @@
 declare(strict_types = 1);
 namespace Rebing\GraphQL\Tests\Unit;
 
+use GraphQL\Executor\Executor;
 use GraphQL\Utils\SchemaPrinter;
+use Rebing\GraphQL\Support\DirectiveExecutor;
 use Rebing\GraphQL\Support\Facades\GraphQL;
 use Rebing\GraphQL\Tests\Support\Objects\ExampleProseInstanceQuery;
 use Rebing\GraphQL\Tests\Support\Objects\ExamplesQuery;
@@ -250,5 +252,51 @@ class GraphQLQueryTest extends TestCase
         $expectedDataResult = ['loremIpsum' => 'Lorem ipsum dolor sit amet'];
         self::assertSame($expectedDataResult, $result->data);
         self::assertCount(0, $result->errors);
+    }
+
+    /**
+     * The executor of directives extends the one of webonyx/graphql-php, so it must not change the results.
+     * Guards against changes to webonyx/graphql-php.
+     */
+    public function testDirectiveExecutorGivesTheSameResults(): void
+    {
+        $queries = [
+            [$this->queries['examples'], null],
+            [$this->queries['examplesWithVariables'], ['index' => 0]],
+            [$this->queries['examplesWithFilterVariables'], ['filter' => ['test' => 'Example 1']]],
+            [$this->queries['examplesWithAuthorize'], null],
+            [$this->queries['examplesWithValidation'], null],
+            [$this->queries['exampleMiddleware'], ['index' => 0]],
+            [
+                'query ($index: Int, $skip: Boolean!) {
+                    a: examples(index: $index) { test }
+                    ...F @include(if: true)
+                    ... on Query { c: examples { ... on Example { test @skip(if: $skip) } } }
+                }
+                fragment F on Query { b: examples { first: test second: test @include(if: false) } }',
+                ['index' => 1, 'skip' => false],
+            ],
+        ];
+        $run = static function (array $query): array {
+            $result = GraphQL::query(...$query);
+
+            foreach ($result['errors'] ?? [] as $index => $error) {
+                unset($result['errors'][$index]['extensions']['trace'], $result['errors'][$index]['extensions']['file'], $result['errors'][$index]['extensions']['line']);
+            }
+
+            return $result;
+        };
+        $expected = array_map($run, $queries);
+        $factory = Executor::getImplementationFactory();
+        Executor::setImplementationFactory([DirectiveExecutor::class, 'create']);
+
+        try {
+            $actual = array_map($run, $queries);
+        } finally {
+            Executor::setImplementationFactory($factory);
+        }
+
+        self::assertSame($expected, $actual);
+        self::assertSame([], array_filter($expected, static fn (array $result): bool => empty($result['data'])), 'All queries have to be executed');
     }
 }
