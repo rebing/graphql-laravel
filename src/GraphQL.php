@@ -32,11 +32,13 @@ use Rebing\GraphQL\Support\Contracts\ConfigConvertible;
 use Rebing\GraphQL\Support\Contracts\TypeConvertible;
 use Rebing\GraphQL\Support\CursorPaginationType;
 use Rebing\GraphQL\Support\ExecutionMiddleware\GraphqlExecutionMiddleware;
+use Rebing\GraphQL\Support\ExecutionMiddleware\SubscriptionExecutionMiddleware;
 use Rebing\GraphQL\Support\ExecutionMiddleware\TracingExecutionMiddleware;
 use Rebing\GraphQL\Support\Field;
 use Rebing\GraphQL\Support\OperationParams;
 use Rebing\GraphQL\Support\PaginationType;
 use Rebing\GraphQL\Support\SimplePaginationType;
+use Rebing\GraphQL\Support\Subscriptions\SubscriptionManager;
 use Rebing\GraphQL\Support\Tracing\TracingManager;
 
 class GraphQL
@@ -149,11 +151,22 @@ class GraphQL
      */
     public function execute(string $schemaName, OperationParams $operationParams, $rootValue = null, $contextValue = null): array
     {
+        return $this->executeOperation($schemaName, $operationParams, $rootValue, $contextValue)->toArray();
+    }
+
+    /**
+     * Same as `execute()`, but returns the (decorated) result object.
+     *
+     * @param mixed $rootValue
+     * @param mixed $contextValue
+     */
+    public function executeOperation(string $schemaName, OperationParams $operationParams, $rootValue = null, $contextValue = null): ExecutionResult
+    {
         $schema = $this->schema($schemaName);
 
         $result = $this->executeAndReturnResult($schemaName, $schema, $operationParams, $rootValue, $contextValue);
 
-        return $this->decorateExecutionResult($result)->toArray();
+        return $this->decorateExecutionResult($result);
     }
 
     /**
@@ -208,6 +221,12 @@ class GraphQL
 
         if ($tracingManager->hasAnyTracing()) {
             array_unshift($middleware, TracingExecutionMiddleware::class);
+        }
+
+        // Only when subscriptions are delivered by a driver, as the last one
+        // before the execution itself
+        if ($this->app->make(SubscriptionManager::class)->isEnabledForSchema($schemaName)) {
+            $middleware[] = SubscriptionExecutionMiddleware::class;
         }
 
         return $this->appendGraphqlExecutionMiddleware($middleware);

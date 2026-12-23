@@ -11,13 +11,15 @@ src/                          # Production code (Rebing\GraphQL namespace)
 ├── GraphQL.php               # Core class: schema building, query execution, type registry
 ├── GraphQLController.php     # HTTP controller for GraphQL requests
 ├── GraphQLServiceProvider.php # Service provider (config, routes, commands)
-├── Console/                  # 12 artisan make:graphql:* generators + stubs
+├── Console/                  # 13 artisan make:graphql:* generators + stubs
 ├── Error/                    # GraphQL-layer errors (client-safe, extend graphql-php Error)
 ├── Exception/                # PHP exceptions (config errors, not client-safe)
 └── Support/                  # Base classes, middleware, contracts, tracing, pagination
     ├── Type.php / Field.php / Query.php / Mutation.php  # Core hierarchy
     ├── InputType.php / EnumType.php / InterfaceType.php / UnionType.php
     ├── ExecutionMiddleware/  # Pipeline middleware for full execution
+    ├── Subscription.php      # Base class for subscriptions
+    ├── Subscriptions/        # Subscription manager, SSE and broadcasting (Reverb) drivers
     ├── Tracing/              # OpenTelemetry observability
     ├── Contracts/            # TypeConvertible, ConfigConvertible
     └── Facades/              # GraphQL facade
@@ -45,7 +47,8 @@ config/config.php             # Publishable Laravel config (schemas, types, midd
 ```
 Field (abstract)           # Core: authorize(), rules(), args(), type(), resolve()
 ├── Query                  # Semantic alias (empty, extends Field)
-└── Mutation               # Semantic alias (empty, extends Field)
+├── Mutation               # Semantic alias (empty, extends Field)
+└── Subscription           # Adds publish(), topic(), filter()
 
 Type (abstract)            # Base for all GraphQL types: fields(), attributes(), toType()
 ├── InputType              # → InputObjectType
@@ -60,7 +63,7 @@ Type (abstract)            # Base for all GraphQL types: fields(), attributes(),
 **Execution Middleware** — wraps the full GraphQL execution pipeline:
 - Base: `AbstractExecutionMiddleware` in `src/Support/ExecutionMiddleware/`
 - Signature: `handle(string $schemaName, Schema $schema, OperationParams $params, $rootValue, $contextValue, Closure $next): ExecutionResult`
-- Built-in: `ValidateOperationParamsMiddleware`, `AutomaticPersistedQueriesMiddleware`, `AddAuthUserContextValueMiddleware`, `UnusedVariablesMiddleware`, `GraphqlExecutionMiddleware` (terminal, always last)
+- Built-in: `ValidateOperationParamsMiddleware`, `AutomaticPersistedQueriesMiddleware`, `AddAuthUserContextValueMiddleware`, `UnusedVariablesMiddleware`, `SubscriptionExecutionMiddleware` and `GraphqlExecutionMiddleware` (terminal, always last)
 - Configured via `graphql.execution_middleware` config or per-schema
 
 **Resolver Middleware** — wraps individual field resolvers:
@@ -126,6 +129,7 @@ All generators follow `make:graphql:{type} {name}` pattern with stubs in `src/Co
 | `make:graphql:type` | `App\GraphQL\Types` |
 | `make:graphql:query` | `App\GraphQL\Queries` |
 | `make:graphql:mutation` | `App\GraphQL\Mutations` |
+| `make:graphql:subscription` | `App\GraphQL\Subscriptions` |
 | `make:graphql:enum` | `App\GraphQL\Enums` |
 | `make:graphql:input` | `App\GraphQL\Inputs` |
 | `make:graphql:interface` | `App\GraphQL\Interfaces` |

@@ -266,9 +266,8 @@ abstract class Field
         }
 
         $resolver = [$this, 'resolve'];
-        $authorize = [$this, 'authorize'];
 
-        return function () use ($resolver, $authorize) {
+        return function () use ($resolver) {
             // 0 - the "root" object; `null` for queries, otherwise the parent of a type
             // 1 - the provided `args` of the query or type (if applicable), empty array otherwise
             // 2 - the `$contextValue` (usually set via a GraphQL execution middleware, e.g. `AddAuthUserContextValueMiddleware`)
@@ -276,25 +275,7 @@ abstract class Field
             // 4+ - additional parameters resolved via registered ResolverParameterInjectors or the service container
             $arguments = \func_get_args();
 
-            // Authorize first - prevents unauthenticated users from probing
-            // validation rules to discover API structure
-            if (true !== \call_user_func_array($authorize, $arguments)) {
-                throw new AuthorizationError($this->getAuthorizationMessage());
-            }
-
-            // Validate mutation arguments
-            $args = $arguments[1];
-
-            $rules = $this->getRules($args);
-
-            if ($rules) {
-                $this->validateArguments($args, $rules);
-            }
-
-            $fieldsAndArguments = $arguments[3]->lookAhead()->queryPlan();
-
-            // Validate arguments in fields
-            $this->validateFieldArguments($fieldsAndArguments);
+            $fieldsAndArguments = $this->authorizeAndValidate($arguments);
 
             $arguments[1] = $this->getArgs($arguments);
 
@@ -330,6 +311,37 @@ abstract class Field
                 $additionalArguments,
             ));
         };
+    }
+
+    /**
+     * Authorize, then validate the arguments, also those of nested fields.
+     *
+     * @param array<int, mixed> $arguments Arguments of the resolver: root, `args`, context and `ResolveInfo`
+     * @return array<string, mixed> The query plan of the field
+     */
+    protected function authorizeAndValidate(array $arguments): array
+    {
+        // Authorize first - prevents unauthenticated users from probing
+        // validation rules to discover API structure
+        if (true !== \call_user_func_array([$this, 'authorize'], $arguments)) {
+            throw new AuthorizationError($this->getAuthorizationMessage());
+        }
+
+        // Validate mutation arguments
+        $args = $arguments[1];
+
+        $rules = $this->getRules($args);
+
+        if ($rules) {
+            $this->validateArguments($args, $rules);
+        }
+
+        $fieldsAndArguments = $arguments[3]->lookAhead()->queryPlan();
+
+        // Validate arguments in fields
+        $this->validateFieldArguments($fieldsAndArguments);
+
+        return $fieldsAndArguments;
     }
 
     /**

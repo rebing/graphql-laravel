@@ -288,6 +288,57 @@ return [
     ],
 
     /*
+     * Subscriptions: how events are delivered to the subscribers.
+     *
+     * Only applies to fields extending `Rebing\GraphQL\Support\Subscription`.
+     * A schema can select another driver via its own `subscription_driver` key.
+     */
+    'subscriptions' => [
+        // `null` executes subscriptions once, like queries, without delivering any event.
+        // Choose `sse` or `broadcast` to deliver them.
+        'driver' => env('GRAPHQL_SUBSCRIPTION_DRIVER', 'null'),
+
+        // The cache store used to share events and subscribers between processes.
+        // It must be reachable by all of them (i.e. not `array`) and support locks.
+        'cache_store' => env('GRAPHQL_SUBSCRIPTION_CACHE_STORE'),
+
+        'drivers' => [
+            // Server-Sent Events, following the "distinct connections mode" of
+            // https://github.com/enisdenjo/graphql-sse/blob/master/PROTOCOL.md
+            //
+            // Note: every subscriber occupies a PHP worker while connected!
+            'sse' => [
+                // Milliseconds between two checks for new events
+                'poll_interval' => 500,
+
+                // Seconds without any output after which a keep-alive is sent
+                'keep_alive' => 12,
+
+                // Seconds after which the connection is closed to free the worker;
+                // clients are expected to reconnect. `null` for no limit.
+                'max_duration' => 300,
+            ],
+
+            // Laravel broadcasting, e.g. with Reverb
+            'broadcast' => [
+                // The connection from `config/broadcasting.php`; `null` for the default one
+                'connection' => null,
+
+                // The queue used to execute the subscriptions; `null` for the defaults
+                'queue_connection' => null,
+                'queue' => null,
+
+                // Seconds after which a subscription without any event expires
+                'ttl' => 86400,
+
+                // End-to-end encrypt the channels of authenticated users. Requires an
+                // encryption key for the connection, see the Laravel documentation.
+                'encrypted' => false,
+            ],
+        ],
+    ],
+
+    /*
      * Execution middlewares
      */
     'execution_middleware' => [

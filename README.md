@@ -19,11 +19,7 @@ This package provides a code-first integration of GraphQL for Laravel. It is bas
   * **[Dataloaders](#dataloaders)** -- uses webonyx/graphql-php's built-in deferred resolution to batch field loads from any data source
   * **[SelectFields](https://github.com/rebing/graphql-laravel-select-fields)** (optional separate package) -- analyzes the GraphQL query to generate optimized Eloquent `select()` and eager-loaded `with()` calls
 * Queries return **types**, which can have custom **[privacy](#privacy)** settings
-
-> **Note:** GraphQL **subscriptions** are not supported by this package. If you
-> need real-time push functionality, consider a dedicated solution like
-> [Lighthouse](https://lighthouse-php.com/) (which has subscription support) or
-> implement subscriptions separately via Laravel broadcasting / WebSockets.
+* **[Subscriptions](#subscriptions)** via Server-Sent Events or Laravel broadcasting (e.g. Reverb)
 
 ## Table of Contents
 
@@ -99,6 +95,12 @@ This package provides a code-first integration of GraphQL for Laravel. It is bas
 - [Automatic Persisted Queries support](#automatic-persisted-queries-support)
   - [Notes](#notes)
   - [Client example](#client-example)
+- [Subscriptions](#subscriptions)
+  - [Creating a subscription](#creating-a-subscription)
+  - [Server-Sent Events](#server-sent-events)
+  - [Broadcasting](#broadcasting)
+  - [Delivery guarantees](#delivery-guarantees)
+  - [Custom drivers](#custom-drivers)
 - [Tracing / Observability](#tracing--observability)
   - [Enabling OpenTelemetry](#enabling-opentelemetry)
   - [Per-field resolver tracing](#per-field-resolver-tracing)
@@ -2546,6 +2548,180 @@ const { result, loading } = useQuery(gql`
 </script>
 ```
 
+## Subscriptions
+
+Subscriptions push results to clients whenever your application publishes an
+event. By default (driver `null`) they're executed once, like queries, as in
+previous versions. Choose a driver to deliver events:
+
+| Driver | Transport | Executed by | Requires |
+|--------|-----------|-------------|----------|
+| `sse` | [GraphQL over SSE](https://github.com/enisdenjo/graphql-sse/blob/master/PROTOCOL.md) ("distinct connections mode") | The request of the subscriber | One PHP worker **per connected subscriber** |
+| `broadcast` | Laravel broadcasting | A queue worker | A broadcasting connection, e.g. [Reverb](https://laravel.com/docs/reverb), and an asynchronous queue |
+
+Both need a cache store which is shared between all processes and supports
+locks, e.g. `redis` or `database`; see `subscriptions.cache_store`.
+
+### Creating a subscription
+
+```
+php artisan make:graphql:subscription PostUpdatedSubscription
+```
+
+```php
+class PostUpdatedSubscription extends Subscription
+{
+    protected $attributes = [
+        'name' => 'postUpdated',
+    ];
+
+    public function type(): Type
+    {
+        return GraphQL::type('Post');
+    }
+
+    public function args(): array
+    {
+        return [
+            'id' => ['type' => Type::nonNull(Type::int())],
+        ];
+    }
+
+    public function authorize($root, array $args, $ctx, ?ResolveInfo $resolveInfo = null): bool
+    {
+        // `$root` is `null` when subscribing and the payload for each event
+        return $ctx?->can('view', $root ?? Post::find($args['id'])) ?? false;
+    }
+
+    public function topic(array $args, mixed $context): string
+    {
+        return "post.{$args['id']}";
+    }
+}
+```
+
+Register it under the `subscription` key of the [schema](#schemas) and publish events from anywhere:
+
+```php
+PostUpdatedSubscription::publish($post, "post.{$post->id}");
+```
+
+- `topic()` selects the events a subscriber is interested in. It has to match the
+  published topic exactly; both default to an empty string.
+- Events published to another topic are lost silently, hence it's best to build it in one place, e.g.
+  with a method of the subscription which is used by `topic()` and everywhere else.
+- `filter($payload, $args, $context)` can be used for conditions which can't be
+  expressed as a topic. It is evaluated for every subscriber of the topic.
+- `resolve()` is optional and returns the payload by default.
+- `authorize()` and the validation rules are applied when subscribing and again for each
+  event. Once unauthorized, the subscription is completed.
+- The user is authenticated only when subscribing: logging out or revoking the access token
+  doesn't end subscriptions which are already active. For each event, the user is retrieved again
+  from the database and `authorize()` is applied, which is where to end the subscriptions e.g. of
+  blocked users.
+- Within a database transaction, events are published after it has been committed.
+- `publish(..., toOthers: true)` excludes the client sending the current request, identified by the `X-Socket-ID`
+  header like for [Laravel broadcasting](https://laravel.com/docs/broadcasting#only-to-others). With `sse`, send the
+  same value, e.g. a random one, when subscribing.
+- Exceptions while publishing, e.g. if the queue is not available, are thrown. Implement
+  `Illuminate\Contracts\Broadcasting\ShouldRescue` to only report them, which is recommended if the event is less
+  important than the change it's about: that one has already been committed.
+- Models and Eloquent collections are retrieved again upon delivery, unless they're nested e.g.
+  in an array. This is not possible for deleted models: use a separate subscription for them, which
+  receives an array and has an `authorize()` method dealing with it.
+- [Terminable resolver middleware](#terminable-middleware) is only terminated at the end of the
+  process, i.e. of the connection (`sse`) or the queue worker (`broadcast`).
+- [Resolver middleware](#resolver-middleware) also runs when subscribing. As there is no value yet, `$next()` then
+  throws an internal exception, which must not be swallowed; otherwise the subscription is not established.
+- Custom [execution middleware](#graphql-execution-middleware) must return the result of `$next()`
+  itself for subscriptions, not a new `ExecutionResult`.
+
+### Server-Sent Events
+
+Set `GRAPHQL_SUBSCRIPTION_DRIVER=sse` (or `'subscription_driver' => 'sse'` for a single
+schema). Works with [graphql-sse](https://github.com/enisdenjo/graphql-sse) and any other
+client sending subscriptions via `POST` with `Accept: text/event-stream`:
+
+```js
+import { createClient } from 'graphql-sse';
+
+const client = createClient({
+  url: '/graphql',
+  // The default is to give up after 5 connections in a row without any event
+  retryAttempts: Infinity,
+  // The default is to wait for some seconds, during which events are missed
+  retry: (retries) => new Promise((resolve) => setTimeout(resolve, Math.min(retries, 10) * 1000)),
+});
+
+client.subscribe(
+  { query: 'subscription { postUpdated(id: 1) { title } }' },
+  { next: console.log, error: console.error, complete: () => {} },
+);
+```
+
+> **Warning:** with PHP-FPM every subscriber occupies a worker. Once all of them are
+> in use, your application doesn't respond anymore! Use a separate pool for
+> subscriptions, or the `broadcast` driver if you expect more than a few subscribers.
+
+Each connection checks the cache for new events every 500 ms; see `poll_interval`.
+
+Other operations are also answered as event stream if the client prefers it, provided that the schema
+has subscriptions and the request is not a [batch](#batching).
+
+To free the workers regularly, connections are closed after `max_duration` without
+completing the subscription, which makes clients reconnect. Also make sure that the timeouts
+of PHP-FPM (`request_terminate_timeout`) and your web server are longer than this.
+
+### Broadcasting
+
+Set `GRAPHQL_SUBSCRIPTION_DRIVER=broadcast` (or `'subscription_driver' => 'broadcast'` for a single
+schema), set up [broadcasting](https://laravel.com/docs/broadcasting), e.g. with Reverb, and run a
+queue worker. The default connection is used, unless `subscriptions.drivers.broadcast.connection`
+selects another one. The response to the subscription contains the
+channel on which the results are sent:
+
+```js
+const { errors, extensions } = await response.json();
+const channel = extensions.subscription.channel;
+
+// Channels of guests are public, but have a name which can't be guessed
+(channel.startsWith('private-')
+  ? Echo.private(channel.substring('private-'.length))
+  : Echo.channel(channel)
+)
+  .listen('.next', (result) => console.log(result.data))
+  .listen('.complete', () => Echo.leave(channel));
+```
+
+Leaving the channel ends the subscription. Be aware that:
+
+- Clients which are disconnected for more than 10 minutes while there are events have to subscribe again,
+  as well as all clients after `APP_KEY` has been rotated.
+- Disconnected clients are only detected with connections using the Pusher protocol, like Reverb and
+  Pusher. With others, like Ably or Mercure, their subscriptions are kept until they expire (`ttl`).
+- The GraphQL context is stored and must be serializable. Data only existing within the
+  request, like the access token of Sanctum, is not available when the subscription is executed.
+- Reverb limits messages to 10 KB by default; see `max_request_size` and `max_message_size`
+  in `config/reverb.php`.
+- The results pass through the broadcasting service in plain text, unless `subscriptions.drivers.broadcast.encrypted`
+  is enabled, which requires an [encryption key](https://laravel.com/docs/broadcasting#encrypted-private-channels). The
+  channels start with `private-encrypted-` then: use `Echo.encryptedPrivate()`. Channels of guests are never encrypted.
+- Subscriptions are kept until they expire (`ttl`), even if the client never joins the channel.
+  Consider rate limiting the subscriptions of guests, e.g. with the `throttle` middleware of the route.
+
+### Delivery guarantees
+
+Events are delivered at most once: the ones published while a client is not connected are
+lost. Query the current state after (re)connecting if this matters to you.
+
+### Custom drivers
+
+Implement `Rebing\GraphQL\Support\Contracts\SubscriptionDriver` and register it in a service provider:
+
+```php
+$this->app->make(SubscriptionManager::class)->extend('custom', fn ($app) => $app->make(CustomDriver::class));
+```
+
 ## Tracing / Observability
 
 GraphQL operations can be instrumented with timing data by configuring a tracing
@@ -3003,9 +3179,14 @@ To prevent such scenarios, you can add the `UnusedVariablesMiddleware` to your
 | `apq.cache_driver` | App default | Cache driver for APQ (defaults to your app's `cache.default` driver; env: `GRAPHQL_APQ_CACHE_DRIVER`) |
 | `apq.cache_prefix` | `'{cache.prefix}:graphql.apq'` | Cache key prefix for persisted queries |
 | `apq.cache_ttl` | `300` | Cache TTL in seconds for persisted queries |
+| `subscriptions.driver` | `'null'` | How [subscriptions](#subscriptions) are delivered: `null` (executed once, like queries), `sse` or `broadcast` (env: `GRAPHQL_SUBSCRIPTION_DRIVER`) |
+| `subscriptions.cache_store` | App default | Cache store shared between all processes (env: `GRAPHQL_SUBSCRIPTION_CACHE_STORE`) |
+| `subscriptions.drivers.*` | | Settings of the drivers, see `config/graphql.php` |
 | `schemas` | | Defines available schemas and their settings. See [Schemas](#schemas) |
 | `schemas.*.query` | `[]` | Array of query classes for this schema |
 | `schemas.*.mutation` | `[]` | Array of mutation classes for this schema |
+| `schemas.*.subscription` | `[]` | Array of [subscription](#subscriptions) classes for this schema |
+| `schemas.*.subscription_driver` | - | Per-schema subscription driver (overrides `subscriptions.driver`; use the string `'null'` to disable delivery for a schema) |
 | `schemas.*.types` | `[]` | Array of type classes scoped to this schema |
 | `schemas.*.middleware` | - | Per-schema HTTP middleware (overrides `route.middleware`) |
 | `schemas.*.method` | `['POST']` | HTTP methods to support (must be uppercase) |

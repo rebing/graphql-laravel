@@ -1,0 +1,33 @@
+<?php
+
+declare(strict_types=1);
+
+namespace DummyNamespace;
+
+use GraphQL\Type\Definition\Type;
+use Rebing\GraphQL\Support\Subscription;
+
+class DummyClass extends Subscription
+{
+    protected $attributes = [
+        'name' => 'DummyGraphqlName',
+        'description' => 'A subscription'
+    ];
+
+    public function type(): Type
+    {
+        return Type::string();
+    }
+
+    public function args(): array
+    {
+        return [
+
+        ];
+    }
+
+    public function topic(array $args, mixed $context): string
+    {
+        return '';
+    }
+}
