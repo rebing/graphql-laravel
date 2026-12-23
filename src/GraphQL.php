@@ -110,6 +110,18 @@ class GraphQL
         /** @var string $schemaName */
         $schemaName = $schemaName ?? $this->config->get('graphql.default_schema', 'default');
 
+        try {
+            return $this->loadSchema($schemaName);
+        } finally {
+            // Only fetching a schema must not affect the operation being executed
+            if ($this->executingSchema) {
+                $this->activateSchema($this->executingSchema);
+            }
+        }
+    }
+
+    private function loadSchema(string $schemaName): Schema
+    {
         if (isset($this->schemas[$schemaName])) {
             $this->activateSchema($this->schemas[$schemaName]);
 
@@ -220,6 +232,7 @@ class GraphQL
     {
         $outerSchema = $this->executingSchema;
         $this->executingSchema = $schema;
+        $this->activateSchema($schema);
 
         try {
             $middleware = $this->executionMiddleware($schemaName);

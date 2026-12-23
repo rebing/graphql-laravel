@@ -3,7 +3,9 @@
 declare(strict_types = 1);
 namespace Rebing\GraphQL\Tests\Unit\TypesInSchemas;
 
+use GraphQL\Type\Definition\Type as GraphQLType;
 use Rebing\GraphQL\Support\Facades\GraphQL;
+use Rebing\GraphQL\Support\InputType;
 use Rebing\GraphQL\Tests\TestCase;
 
 /**
@@ -60,6 +62,57 @@ class AlternatingSchemasTest extends TestCase
 
         // No fragment, which would load the type before the resolver is called
         self::assertSame(self::RESULT, GraphQL::query('{ query { name } }', null, ['schema' => 'nested']));
+    }
+
+    public function testResolverOnlyFetchingAnotherSchema(): void
+    {
+        $query = new class extends SchemaOne\Query {
+            public function resolve(): mixed
+            {
+                GraphQL::schema('own_type');
+
+                return parent::resolve();
+            }
+        };
+        $this->app['config']->set('graphql.schemas.nested', ['query' => [$query]]);
+
+        // Whether the other schema has to be built or not
+        for ($i = 0; $i < 2; $i++) {
+            self::assertSame(self::RESULT, GraphQL::query('{ query { name } }', null, ['schema' => 'nested']));
+        }
+    }
+
+    public function testValidationUsesTheRulesOfTheSchema(): void
+    {
+        $query = new class extends SchemaOne\Query {
+            public function args(): array
+            {
+                return ['input' => ['type' => GraphQL::type('Input')]];
+            }
+        };
+
+        foreach (['strict' => ['email'], 'loose' => []] as $schema => $rules) {
+            $input = new class($rules) extends InputType {
+                protected $attributes = ['name' => 'Input'];
+
+                /**
+                 * @param list<string> $rules
+                 */
+                public function __construct(private array $rules)
+                {
+                }
+
+                public function fields(): array
+                {
+                    return ['mail' => ['type' => GraphQLType::string(), 'rules' => $this->rules]];
+                }
+            };
+            $this->app['config']->set("graphql.schemas.$schema", ['query' => [$query], 'types' => ['Input' => $input]]);
+            GraphQL::schema($schema);
+        }
+
+        $result = GraphQL::query('{ query(input: {mail: "invalid"}) { name } }', null, ['schema' => 'strict']);
+        self::assertSame('validation', $result['errors'][0]['message'] ?? null);
     }
 
     public function testReplacingAnInactiveSchema(): void
