@@ -5,6 +5,7 @@ CHANGELOG
 
 ### Fixed
 - Require `thecodingmachine/safe` 3.4 or newer to avoid missing function wrappers on PHP 8.6. PHP 8.6 is tested with Laravel 13; Laravel 12's PHP 8.6 session-handler failures remain non-blocking in CI. [\#1292 / mfn](https://github.com/rebing/graphql-laravel/pull/1292)
+- Fix errors when using multiple schemas in the same process, e.g. "Found duplicate type in schema" or "Call to undefined method PaginationType::toType()", and validation rules being skipped if input types of different schemas have the same name. Types registered by one schema are no longer available in others [\#1296 / illambo](https://github.com/rebing/graphql-laravel/pull/1296)
 
 2026-11-09, 10.2.0
 ------------------
